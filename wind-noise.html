@@ -123,7 +123,7 @@
   </div>
 
   <fieldset>
-    <legend>Unit <span class="hint">360…, pick one or two</span></legend>
+    <legend>Unit <span class="hint">360…, pick 1 to 4</span></legend>
     <div class="chips units" id="units"></div>
     <div class="picked" id="units-picked"></div>
     <div class="error" id="units-err"></div>
@@ -353,7 +353,7 @@
       $("units-err").textContent = "";
       $("faults").replaceChildren(...units.map(unitBlock));
     }
-    toggles($("units"), UNITS, units, 2, renderFaults);
+    toggles($("units"), UNITS, units, 4, renderFaults);
 
     $("date").value = today();
 
