@@ -103,6 +103,10 @@
   a.send { display: flex; align-items: center; justify-content: center; text-decoration: none; min-height: 44px; font-size: 0.95rem; }
   .after .secondary { min-height: 44px; }
   .unit-block legend { font-size: 1rem; }
+  .report-head { display: flex !important; align-items: center; justify-content: space-between; gap: 8px; }
+  .remove { font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--warn); }
+  .add { min-height: 50px; font-size: 0.95rem; border-style: dashed; }
+  .add[hidden] { display: none; }
   .cab-block { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--accent-bg); }
   .cab-title { font-family: var(--font-mono); font-weight: 700; color: var(--accent); }
   .cab-block input, .cab-block textarea, .cab-block .chip:not([aria-pressed="true"]) { background: var(--surface); }
@@ -122,14 +126,8 @@
     <input type="date" id="date" required>
   </div>
 
-  <fieldset>
-    <legend>Unit <span class="hint">360…, pick 1 to 4</span></legend>
-    <div class="chips units" id="units"></div>
-    <div class="picked" id="units-picked"></div>
-    <div class="error" id="units-err"></div>
-  </fieldset>
-
-  <div id="faults" style="display:contents"></div>
+  <div id="reports" style="display:contents"></div>
+  <button type="button" class="secondary add" id="add-report">＋ Add another report</button>
 
   <div class="field">
     <label for="name">Name <span class="hint">optional</span></label>
@@ -267,100 +265,140 @@
   function start(to) {
     app.replaceChildren($("form-tpl").content.cloneNode(true));
     const UNITS = Array.from({ length: 21 }, (_, i) => String(101 + i));
-    const units = [];
-    // Cabs for each unit, and each cab's headcode, doors and notes, kept if deselected and picked again.
-    const faults = {};
+    const MAX_REPORTS = 4;
     const hideEmail = () => { $("after").hidden = true; };
-
-    // One box per picked cab, with its own headcode, doors and notes.
-    function cabBlock(u, c, d) {
-      const id = u + "-" + c;
-      const box = make("div", "cab-block");
-      const title = make("div", "cab-title", c);
-
-      const hcLabel = make("label", "sub", "Headcode");
-      const hc = make("input", "mono");
-      hc.id = "hc-" + id;
-      hcLabel.htmlFor = hc.id;
-      Object.assign(hc, { maxLength: 4, autocomplete: "off", spellcheck: false, placeholder: "1Y01", value: d.hc });
-      hc.setAttribute("autocapitalize", "characters");
-      const hcErr = make("div", "error");
-      hcErr.id = "hc-err-" + id;
-      hc.addEventListener("input", () => {
-        hc.value = hc.value.toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 4);
-        d.hc = hc.value;
-        hc.classList.remove("invalid"); hcErr.textContent = "";
-      });
-      const prefixes = make("div", "prefixes");
-      for (const pre of ["1Y", "1H"]) {
-        const b = make("button", "chip mono", pre);
-        b.type = "button";
-        b.addEventListener("click", () => { hc.value = d.hc = pre; hc.focus(); hc.setSelectionRange(2, 2); hcErr.textContent = ""; });
-        prefixes.append(b);
-      }
-      const hcRow = make("div", "row");
-      hcRow.append(prefixes, hc);
-
-      const doors = make("div", "chips two");
-      const doorErr = make("div", "error");
-      doorErr.id = "door-err-" + id;
-      toggles(doors, ["E1", "F1"], d.doors, 0, () => { doorErr.textContent = ""; }, DOOR_SIDES);
-
-      const speedLabel = make("label", "sub", "Excessive above");
-      const speed = make("input");
-      speed.id = "speed-" + id;
-      speedLabel.htmlFor = speed.id;
-      Object.assign(speed, { type: "number", min: 1, max: 125, step: 1, placeholder: "80", value: d.speed });
-      speed.setAttribute("inputmode", "numeric");
-      const speedErr = make("div", "error");
-      speedErr.id = "speed-err-" + id;
-      speed.addEventListener("input", () => { d.speed = speed.value.trim(); speed.classList.remove("invalid"); speedErr.textContent = ""; });
-      const speedRow = make("div", "row");
-      speedRow.append(speed, make("span", "unit-suffix", "mph"));
-
-      const noteLabel = make("label", "sub");
-      noteLabel.innerHTML = 'Notes <span class="hint">optional</span>';
-      const note = make("textarea");
-      note.id = "note-" + id;
-      noteLabel.htmlFor = note.id;
-      note.value = d.notes;
-      note.addEventListener("input", () => { d.notes = note.value; });
-
-      box.append(title, hcLabel, hcRow, hcErr, make("div", "sub", "Door"), doors, doorErr, speedLabel, speedRow, speedErr, noteLabel, note);
-      return box;
-    }
-
-    function unitBlock(u) {
-      const f = faults[u] || (faults[u] = { cabs: [], cab: {} });
-      const set = make("fieldset", "unit-block");
-      const legend = make("legend", "unit-name", "360" + u);
-      const cabs = make("div", "chips two");
-      const err = make("div", "error");
-      err.id = "cab-err-" + u;
-      const blocks = make("div", "");
-      blocks.style.display = "contents";
-      const renderCabs = () => {
-        blocks.replaceChildren(...f.cabs.map((c) => cabBlock(u, c, f.cab[c] || (f.cab[c] = { hc: "", doors: [], notes: "", speed: last.speed || "" }))));
-      };
-      toggles(cabs, ["DMC1", "DMC2"], f.cabs, 0, () => { err.textContent = ""; renderCabs(); });
-      renderCabs();
-      set.append(legend, make("div", "sub", "Cab"), cabs, err, blocks);
-      return set;
-    }
-
-    function renderFaults() {
-      $("units-picked").textContent = units.length ? units.map((u) => "360" + u).join(" + ") : "";
-      $("units-err").textContent = "";
-      $("faults").replaceChildren(...units.map(unitBlock));
-    }
-    toggles($("units"), UNITS, units, 4, renderFaults);
-
-    $("date").value = today();
 
     // Speed, name, role, pay number and other notes come back from the last report made on this phone.
     let last = {};
     try { last = JSON.parse(store.get(LAST_STORE)) || {}; } catch (e) {}
     for (const f of ["name", "role", "pay", "notes"]) if (last[f]) $(f).value = last[f];
+
+    // Each report is one unit and cab, with its doors, speed, headcode and notes.
+    const newReport = () => ({ unit: [], cab: [], doors: [], speed: last.speed || "", hc: "", notes: "" });
+    const reports = [newReport()];
+
+    function headcodeInput(r, id, err) {
+      const hc = make("input", "mono");
+      hc.id = id;
+      Object.assign(hc, { maxLength: 4, autocomplete: "off", spellcheck: false, placeholder: "1Y01", value: r.hc });
+      hc.setAttribute("autocapitalize", "characters");
+      // Letters are only needed at the start, so once 2 characters are in, show the number keyboard.
+      const setKeyboard = () => {
+        const mode = hc.value.length >= 2 ? "numeric" : "text";
+        if (hc.getAttribute("inputmode") === mode) return;
+        hc.setAttribute("inputmode", mode);
+        if (document.activeElement === hc) {
+          // Phones only switch keyboards when the box is focused again.
+          hc.blur(); hc.focus();
+          const end = hc.value.length;
+          hc.setSelectionRange(end, end);
+        }
+      };
+      setKeyboard();
+      hc.addEventListener("input", () => {
+        hc.value = hc.value.toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 4);
+        r.hc = hc.value;
+        hc.classList.remove("invalid"); err.textContent = "";
+        setKeyboard();
+      });
+      const prefixes = make("div", "prefixes");
+      for (const pre of ["1Y", "1H"]) {
+        const b = make("button", "chip mono", pre);
+        b.type = "button";
+        b.addEventListener("click", () => {
+          hc.value = r.hc = pre;
+          hc.setAttribute("inputmode", "numeric");
+          hc.focus();
+          hc.setSelectionRange(2, 2);
+          err.textContent = "";
+        });
+        prefixes.append(b);
+      }
+      const row = make("div", "row");
+      row.append(prefixes, hc);
+      return row;
+    }
+
+    function reportBlock(r, i) {
+      const n = i + 1;
+      const set = make("fieldset", "unit-block");
+      const legend = make("legend", "report-head");
+      legend.append(make("span", "", "Report " + n));
+      if (reports.length > 1) {
+        const remove = make("button", "remove", "Remove");
+        remove.type = "button";
+        remove.setAttribute("aria-label", "Remove report " + n);
+        remove.addEventListener("click", () => { reports.splice(i, 1); renderReports(); });
+        legend.append(remove);
+      }
+      const err = (name) => { const e = make("div", "error"); e.id = name + "-err-" + n; return e; };
+
+      const units = make("div", "chips units");
+      const unitErr = err("unit");
+      toggles(units, UNITS, r.unit, 1, () => { unitErr.textContent = ""; });
+
+      const cabs = make("div", "chips two");
+      const cabErr = err("cab");
+      toggles(cabs, ["DMC1", "DMC2"], r.cab, 1, () => { cabErr.textContent = ""; });
+
+      const doors = make("div", "chips two");
+      const doorErr = err("door");
+      toggles(doors, ["E1", "F1"], r.doors, 0, () => { doorErr.textContent = ""; }, DOOR_SIDES);
+
+      const speedLabel = make("label", "sub", "Excessive above");
+      const speed = make("input");
+      speed.id = "speed-" + n;
+      speedLabel.htmlFor = speed.id;
+      Object.assign(speed, { type: "number", min: 1, max: 125, step: 1, placeholder: "80", value: r.speed });
+      speed.setAttribute("inputmode", "numeric");
+      const speedErr = err("speed");
+      speed.addEventListener("input", () => { r.speed = speed.value.trim(); speed.classList.remove("invalid"); speedErr.textContent = ""; });
+      const speedRow = make("div", "row");
+      speedRow.append(speed, make("span", "unit-suffix", "mph"));
+
+      const hcLabel = make("label", "sub", "Headcode");
+      hcLabel.htmlFor = "hc-" + n;
+      const hcErr = err("hc");
+      const hcRow = headcodeInput(r, "hc-" + n, hcErr);
+
+      const noteLabel = make("label", "sub");
+      noteLabel.innerHTML = 'Notes <span class="hint">optional</span>';
+      const note = make("textarea");
+      note.id = "note-" + n;
+      noteLabel.htmlFor = note.id;
+      note.value = r.notes;
+      note.addEventListener("input", () => { r.notes = note.value; });
+
+      const unitLabel = make("div", "sub");
+      unitLabel.innerHTML = 'Unit <span class="hint">360…</span>';
+      set.append(
+        legend,
+        unitLabel, units, unitErr,
+        make("div", "sub", "Cab"), cabs, cabErr,
+        make("div", "sub", "Door"), doors, doorErr,
+        speedLabel, speedRow, speedErr,
+        hcLabel, hcRow, hcErr,
+        noteLabel, note
+      );
+      return set;
+    }
+
+    function renderReports() {
+      $("reports").replaceChildren(...reports.map(reportBlock));
+      $("add-report").hidden = reports.length >= MAX_REPORTS;
+    }
+    $("add-report").addEventListener("click", () => {
+      if (reports.length >= MAX_REPORTS) return;
+      const prev = reports[reports.length - 1];
+      const r = newReport();
+      if (prev.speed) r.speed = prev.speed;
+      reports.push(r);
+      renderReports();
+      $("reports").lastElementChild.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    renderReports();
+
+    $("date").value = today();
 
     // Any change after the email is shown hides it, so an out-of-date email can't be sent.
     $("form").addEventListener("input", (e) => { if (!$("after").contains(e.target)) hideEmail(); });
@@ -375,25 +413,23 @@
         ok = false;
       };
       for (const i of document.querySelectorAll(".invalid")) i.classList.remove("invalid");
-      if (!units.length) fail("units-err", "Pick at least one unit.");
-      for (const u of units) {
-        const f = faults[u];
-        if (!f.cabs.length) fail("cab-err-" + u, "Pick DMC1, DMC2 or both on 360" + u + ".");
-        for (const c of f.cabs) {
-          const d = f.cab[c], id = u + "-" + c;
-          if (!/^[0-9A-Z]{4}$/.test(d.hc)) fail("hc-err-" + id, "Enter all 4 characters of the headcode.", $("hc-" + id));
-          if (!d.doors.length) fail("door-err-" + id, "Pick E1, F1 or both.");
-          if (!(Number(d.speed) > 0)) fail("speed-err-" + id, "Enter the speed in mph.", $("speed-" + id));
-        }
-      }
+      reports.forEach((r, i) => {
+        const n = i + 1;
+        if (!r.unit.length) fail("unit-err-" + n, "Pick the unit.");
+        if (!r.cab.length) fail("cab-err-" + n, "Pick DMC1 or DMC2.");
+        if (!r.doors.length) fail("door-err-" + n, "Pick E1, F1 or both.");
+        if (!(Number(r.speed) > 0)) fail("speed-err-" + n, "Enter the speed in mph.", $("speed-" + n));
+        if (!/^[0-9A-Z]{4}$/.test(r.hc)) fail("hc-err-" + n, "Enter all 4 characters of the headcode.", $("hc-" + n));
+      });
       if (!$("date").value) $("date").value = today();
       return ok;
     }
 
     function email() {
       const v = (id) => $(id).value.trim();
-      const headcodes = [...new Set(units.flatMap((u) => faults[u].cabs.map((c) => faults[u].cab[c].hc)))];
-      const subject = "Class 360 cab door wind noise - " + units.map((u) => "360" + u).join(" + ") + " - " + headcodes.join(", ") + " - " + shortDate(v("date"));
+      const units = [...new Set(reports.map((r) => "360" + r.unit[0]))];
+      const headcodes = [...new Set(reports.map((r) => r.hc))];
+      const subject = "Class 360 cab door wind noise - " + units.join(" + ") + " - " + headcodes.join(", ") + " - " + shortDate(v("date"));
       const lines = [
         "Hello,",
         "",
@@ -401,13 +437,15 @@
         "",
         "Date: " + longDate(v("date")),
       ];
-      for (const u of units) {
-        const f = faults[u];
-        for (const c of f.cabs) {
-          const d = f.cab[c];
-          lines.push("", "Unit 360" + u + ", " + c, "Headcode: " + d.hc, "Door: " + both(d.doors.map(doorText)), "Wind noise excessive above: " + d.speed + " mph");
-          if (d.notes.trim()) lines.push("Notes: " + d.notes.trim());
-        }
+      for (const r of reports) {
+        lines.push(
+          "",
+          "Unit 360" + r.unit[0] + ", " + r.cab[0],
+          "Door: " + both(r.doors.map(doorText)),
+          "Wind noise excessive above: " + r.speed + " mph",
+          "Headcode: " + r.hc
+        );
+        if (r.notes.trim()) lines.push("Notes: " + r.notes.trim());
       }
       if (v("notes")) lines.push("", "Other notes:", v("notes"));
       lines.push("", "Thanks,");
@@ -424,8 +462,7 @@
       const saved = {};
       for (const f of ["name", "role", "pay", "notes"]) saved[f] = $(f).value.trim();
       // The last speed entered is suggested for the next report.
-      const speeds = units.flatMap((u) => faults[u].cabs.map((c) => faults[u].cab[c].speed));
-      saved.speed = speeds[speeds.length - 1];
+      saved.speed = reports[reports.length - 1].speed;
       store.set(LAST_STORE, JSON.stringify(saved));
       const { subject, body } = email();
       const enc = (s) => encodeURIComponent(s).replace(/%0A/g, "%0D%0A");
