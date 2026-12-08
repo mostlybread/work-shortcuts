@@ -15,6 +15,7 @@ outside this repo, and is ignored by git.
   plus an optional `label`.
 - `contacts`: groups with a `title` and `items`; each item has a `name` and a
   `phone` and/or `email` (add `"text": true` for a Text button), plus optional `icon` (emoji) and `links` ({label, url}). Groups can have an `icon` too.
+- `doors`: door codes, one entry per `place` with `items` ({`name`, `code`, optional `note`}).
 - `other`: web links for the Links section, each with `label`, `url` and an optional `icon`.
 - `reports`: addresses for report forms. `reports.windNoise` has `to` and `cc` for the
   360 cab door wind noise form (`wind-noise.html`), which reads them with the key the
