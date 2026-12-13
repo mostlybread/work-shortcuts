@@ -107,6 +107,8 @@
   .remove { font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--warn); }
   .add { min-height: 50px; font-size: 0.95rem; border-style: dashed; }
   .add[hidden] { display: none; }
+  .fill { min-height: 46px; padding: 0 16px; }
+  .quick-help { font-size: 0.8rem; }
   .cab-block { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--accent-bg); }
   .cab-title { font-family: var(--font-mono); font-weight: 700; color: var(--accent); }
   .cab-block input, .cab-block textarea, .cab-block .chip:not([aria-pressed="true"]) { background: var(--surface); }
@@ -124,6 +126,16 @@
   <div class="field">
     <label for="date">Date</label>
     <input type="date" id="date" required>
+  </div>
+
+  <div class="field">
+    <label for="quick">Quick codes <span class="hint">optional, 6 digits per report, up to 4</span></label>
+    <div class="row">
+      <input id="quick" class="mono" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="151412">
+      <button type="button" class="secondary fill" id="quick-fill">Fill in</button>
+    </div>
+    <p class="note quick-help">Unit, headcode, cab, door. E.g. 151412 is 360115, 1H14, DMC1, door F1. Door: 1 = E1, 2 = F1, 3 = both.</p>
+    <div class="error" id="quick-err"></div>
   </div>
 
   <div id="reports" style="display:contents"></div>
@@ -397,6 +409,50 @@
       $("reports").lastElementChild.scrollIntoView({ behavior: "smooth", block: "start" });
     });
     renderReports();
+
+    // Quick codes: each 6 digits fill in one report.
+    // Unit (15 = 360115), headcode (odd = 1Y, even = 1H, so 14 = 1H14), cab (1 or 2), door (1 = E1, 2 = F1, 3 = both).
+    // The number keyboard has no space key, so digits are grouped in sixes as they're typed.
+    const quick = $("quick");
+    quick.addEventListener("input", () => {
+      const digits = quick.value.replace(/[^0-9]/g, "").slice(0, 6 * MAX_REPORTS);
+      quick.value = (digits.match(/.{1,6}/g) || []).join(" ");
+      $("quick-err").textContent = "";
+    });
+    function parseCode(code) {
+      const [uu, hh, c, d] = [code.slice(0, 2), code.slice(2, 4), code[4], code[5]];
+      const unit = String(100 + Number(uu));
+      const problems = [];
+      if (!UNITS.includes(unit)) problems.push("unit must be 01 to 21");
+      if (c !== "1" && c !== "2") problems.push("cab must be 1 or 2");
+      if (!["1", "2", "3"].includes(d)) problems.push("door must be 1, 2 or 3");
+      if (problems.length) return { problems };
+      return { unit, hc: (Number(hh) % 2 ? "1Y" : "1H") + hh, cab: "DMC" + c, doors: { 1: ["E1"], 2: ["F1"], 3: ["E1", "F1"] }[d] };
+    }
+    function fillFromCodes() {
+      const codes = quick.value.replace(/[^0-9]/g, "").match(/.{1,6}/g) || [];
+      if (!codes.length) { $("quick-err").textContent = "Type one or more 6-digit codes first."; return; }
+      const short = codes.find((c) => c.length < 6);
+      if (short) { $("quick-err").textContent = "The last code, " + short + ", needs 6 digits."; return; }
+      const parsed = codes.map(parseCode);
+      const bad = parsed.map((p, i) => (p.problems ? codes[i] + ": " + p.problems.join(", ") : "")).filter(Boolean);
+      if (bad.length) { $("quick-err").textContent = "Check the code" + (bad.length > 1 ? "s" : "") + ". " + bad.join(". ") + "."; return; }
+      // Replace the reports with the coded ones, keeping any speed and notes already typed in the same position.
+      const old = reports.splice(0, reports.length);
+      parsed.forEach((p, i) => {
+        const r = newReport();
+        if (old[i]) { r.speed = old[i].speed || r.speed; r.notes = old[i].notes; }
+        r.unit.push(p.unit); r.cab.push(p.cab); r.doors.push(...p.doors); r.hc = p.hc;
+        reports.push(r);
+      });
+      renderReports();
+      hideEmail();
+      $("quick-err").textContent = "";
+      quick.blur();
+      $("speed-1").scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    $("quick-fill").addEventListener("click", fillFromCodes);
+    quick.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); fillFromCodes(); } });
 
     $("date").value = today();
 
