@@ -176,6 +176,7 @@
   <button type="submit" class="send">✉️ Create email</button>
   <div class="after" id="after" hidden>
     <div id="parts" class="parts"></div>
+    <a class="send" id="outlook" target="_blank" rel="noopener">📨 Open in Outlook (browser)</a>
     <a class="send alt" id="send">✉️ Open in mail app</a>
     <button type="button" class="secondary clear" id="sent-clear"></button>
     <p class="note">Mail app opens your phone's email app with everything filled in. For web email, copy each part into a new email: Outlook usually suggests the To and CC addresses as you type them, so often only the subject and body need copying.</p>
@@ -621,6 +622,16 @@
       const enc = (s) => encodeURIComponent(s).replace(/%0A/g, "%0D%0A");
       const params = (to.cc ? "cc=" + encodeURIComponent(to.cc) + "&" : "") + "subject=" + enc(subject) + "&body=" + enc(body);
       $("send").href = "mailto:" + to.to + "?" + params;
+      // Outlook on the web compose link. Phones show Outlook's mobile site in the in-app browser, which ignores it,
+      // so send it to the phone's main browser, where desktop mode makes it work.
+      const owa = new URLSearchParams({ to: to.to, subject, body });
+      if (to.cc) owa.set("cc", to.cc);
+      const path = "outlook.office.com/mail/deeplink/compose?" + owa.toString().replace(/\+/g, "%20");
+      const ua = navigator.userAgent;
+      const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      $("outlook").href = ios ? "x-safari-https://" + path
+        : /Android/.test(ua) ? "intent://" + path + "#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=" + encodeURIComponent("https://" + path) + ";end"
+        : "https://" + path;
       // To, CC, subject and body each in their own box with a Copy button.
       const parts = [["To", to.to], ["CC", to.cc], ["Subject", subject], ["Body", body]].filter(([, text]) => text);
       $("parts").replaceChildren(...parts.map(([name, text]) => {
