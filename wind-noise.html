@@ -161,6 +161,7 @@
   <div class="after" id="after" hidden>
     <div id="parts" class="parts"></div>
     <a class="send" id="outlook">📨 Open in Outlook</a>
+    <a class="send alt" id="outlook-b">📨 Open in Outlook (other link)</a>
     <a class="send alt" id="send">✉️ Open in mail app</a>
     <p class="note">Open in Outlook starts a new email in Outlook on the web with everything filled in, ready to send. Mail app uses your phone's email app instead. If neither works, copy each part into a new email.</p>
   </div>
@@ -530,7 +531,10 @@
       // Outlook on the web compose link, so the email opens in the browser-based work email ready to send.
       const owa = new URLSearchParams({ to: to.to, subject, body });
       if (to.cc) owa.set("cc", to.cc);
-      $("outlook").href = "https://outlook.office.com/mail/deeplink/compose?" + owa.toString().replace(/\+/g, "%20");
+      const q = owa.toString().replace(/\+/g, "%20");
+      // Two link styles: phone browsers handle them differently, so both are offered.
+      $("outlook").href = "https://outlook.office.com/owa/?path=/mail/action/compose&" + q;
+      $("outlook-b").href = "https://outlook.office.com/mail/deeplink/compose?" + q;
       // To, CC, subject and body each in their own box with a Copy button.
       const parts = [["To", to.to], ["CC", to.cc], ["Subject", subject], ["Body", body]].filter(([, text]) => text);
       $("parts").replaceChildren(...parts.map(([name, text]) => {
