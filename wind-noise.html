@@ -107,9 +107,6 @@
   .remove { font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--warn); }
   .add { min-height: 50px; font-size: 0.95rem; border-style: dashed; }
   .add[hidden] { display: none; }
-  #clear-row[hidden] { display: none; }
-  .clear { flex: 1; color: var(--warn); }
-  #saved-note:empty { display: none; }
   .fill { min-height: 46px; padding: 0 16px; }
   .quick-help { font-size: 0.8rem; }
   .quick-help[hidden] { display: none; }
@@ -154,10 +151,8 @@
     <div class="error" id="quick-err"></div>
   </div>
 
-  <p class="note" id="saved-note"></p>
   <div id="reports" style="display:contents"></div>
   <button type="button" class="secondary add" id="add-report">＋ Add another report</button>
-  <div class="row" id="clear-row" hidden><button type="button" class="secondary clear" id="clear-reports"></button></div>
 
   <div class="field">
     <label for="name">Name <span class="hint">optional</span></label>
@@ -178,7 +173,6 @@
     <div id="parts" class="parts"></div>
     <a class="send" id="outlook" target="_blank" rel="noopener">📨 Open in Outlook</a>
     <a class="send alt" id="send">✉️ Open in mail app</a>
-    <button type="button" class="secondary clear" id="sent-clear"></button>
     <p class="note">Mail app opens your phone's email app with everything filled in. For web email, copy each part into a new email: Outlook usually suggests the To and CC addresses as you type them, so often only the subject and body need copying.</p>
   </div>
 </form>
@@ -299,7 +293,7 @@
   function start(to) {
     app.replaceChildren($("form-tpl").content.cloneNode(true));
     const UNITS = Array.from({ length: 21 }, (_, i) => String(101 + i));
-    const MAX_REPORTS = 8;
+    const MAX_REPORTS = 4;
     const hideEmail = () => { $("after").hidden = true; };
 
     // Speed, name, role, pay number and other notes come back from the last report made on this phone.
@@ -309,27 +303,7 @@
 
     // Each report is one unit and cab, with its doors, speed, headcode and notes.
     const newReport = () => ({ unit: [], cab: [], doors: [], speed: last.speed || "", hc: "", notes: "" });
-    const isBlank = (r) => !r.unit.length && !r.cab.length && !r.doors.length && !r.hc && !r.notes.trim();
-    const reports = [];
-
-    // Reports are saved on this phone as they're entered, so they can be built up through a shift
-    // and sent in one email at the end. They stay until cleared.
-    let draft = null;
-    try { draft = JSON.parse(store.get(DRAFT_STORE)); } catch (e) {}
-    if (draft && Array.isArray(draft.reports)) {
-      for (const d of draft.reports) {
-        reports.push({ ...newReport(), ...d, unit: [...(d.unit || [])], cab: [...(d.cab || [])], doors: [...(d.doors || [])] });
-      }
-    }
-    if (!reports.length) reports.push(newReport());
-    function saveDraft() {
-      const keep = reports.filter((r) => !isBlank(r));
-      if (keep.length) store.set(DRAFT_STORE, JSON.stringify({ date: $("date").value, reports: keep }));
-      else store.remove(DRAFT_STORE);
-      const n = keep.length;
-      $("saved-note").textContent = n ? "💾 " + n + " report" + (n > 1 ? "s" : "") + " saved on this phone. Add more during your shift, then send them all at the end." : "";
-      $("clear-row").hidden = !n;
-    }
+    const reports = [newReport()];
 
     function headcodeInput(r, id, err) {
       const hc = make("input", "mono");
@@ -440,7 +414,6 @@
     function renderReports() {
       $("reports").replaceChildren(...reports.map(reportBlock));
       $("add-report").hidden = reports.length >= MAX_REPORTS;
-      saveDraft();
     }
     $("add-report").addEventListener("click", () => {
       if (reports.length >= MAX_REPORTS) return;
@@ -480,22 +453,14 @@
       const parsed = codes.map(parseCode);
       const bad = parsed.map((p, i) => (p.problems ? codes[i] + ": " + p.problems.join(", ") : "")).filter(Boolean);
       if (bad.length) { $("quick-err").textContent = "Check the code" + (bad.length > 1 ? "s" : "") + ". " + bad.join(". ") + "."; return; }
-      // Add the coded reports after the ones already saved, replacing any empty ones.
-      const kept = reports.filter((r) => !isBlank(r));
-      if (kept.length + parsed.length > MAX_REPORTS) {
-        const room = MAX_REPORTS - kept.length;
-        $("quick-err").textContent = "Only " + MAX_REPORTS + " reports fit in one email" + (room > 0 ? ", so there's room for " + room + " more." : ". Send these and clear them first.");
-        return;
-      }
-      const prevSpeed = kept.length ? kept[kept.length - 1].speed : "";
-      reports.splice(0, reports.length, ...kept);
-      for (const p of parsed) {
+      // Replace the reports with the coded ones, keeping any speed and notes already typed in the same position.
+      const old = reports.splice(0, reports.length);
+      parsed.forEach((p, i) => {
         const r = newReport();
-        if (prevSpeed) r.speed = prevSpeed;
+        if (old[i]) { r.speed = old[i].speed || r.speed; r.notes = old[i].notes; }
         r.unit.push(p.unit); r.cab.push(p.cab); r.doors.push(...p.doors); r.hc = p.hc;
         reports.push(r);
-      }
-      quick.value = "";
+      });
       renderReports();
       hideEmail();
       $("quick-err").textContent = "";
@@ -518,33 +483,10 @@
       if (digits.length && digits.length % 6 === 0) fillOnce();
     });
 
-    $("date").value = (draft && draft.date) || today();
-    saveDraft();
 
-    // Clearing needs two taps, so saved reports aren't lost by accident.
-    function clearButton(btn, label) {
-      let armed = 0;
-      btn.addEventListener("click", () => {
-        if (Date.now() - armed > 4000) { armed = Date.now(); btn.textContent = "Tap again to clear"; return; }
-        armed = 0;
-        btn.textContent = label;
-        reports.splice(0, reports.length, newReport());
-        $("date").value = today();
-        quick.value = "";
-        renderReports();
-        hideEmail();
-        window.scrollTo({ top: 0, behavior: "smooth" });
-        quick.focus();
-      });
-      btn.textContent = label;
-    }
-    clearButton($("clear-reports"), "🗑 Clear saved reports");
-    clearButton($("sent-clear"), "✅ Sent: clear saved reports");
-
-    // Save after every change.
-    const later = () => setTimeout(saveDraft, 0);
-    $("form").addEventListener("input", later);
-    $("form").addEventListener("click", later);
+    $("date").value = today();
+    // Reports used to be saved on the phone between visits; remove any left over.
+    store.remove(DRAFT_STORE);
 
     // Open ready to type codes. Android brings the keyboard up; an iPhone needs one tap in the box.
     quick.focus({ preventScroll: true });
