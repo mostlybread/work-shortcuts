@@ -133,8 +133,8 @@
   <div class="field">
     <label for="quick">Quick codes <span class="hint">optional, 6 digits per report, up to 4</span></label>
     <div class="row">
-      <input id="quick" class="mono" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="141512">
-      <button type="button" class="secondary fill" id="quick-fill">Fill in</button>
+      <input id="quick" class="mono" inputmode="numeric" enterkeyhint="go" autocomplete="off" spellcheck="false" placeholder="141512">
+      <button type="button" class="secondary fill" id="quick-fill">Go</button>
     </div>
     <p class="note quick-help">Headcode, unit, cab, door. E.g. <b>14</b>·<b>15</b>·<b>1</b>·<b>2</b> (typed 141512) is 1H<b>14</b>, 3601<b>15</b>, DMC<b>1</b>, door <b>2</b> (F1). Door: <b>1</b> = E1, <b>2</b> = F1, <b>3</b> = both.</p>
     <div class="error" id="quick-err"></div>
@@ -451,10 +451,23 @@
       hideEmail();
       $("quick-err").textContent = "";
       quick.blur();
-      $("speed-1").scrollIntoView({ behavior: "smooth", block: "center" });
+      // Create the email straight away. If a report still needs something (usually the speed),
+      // the form scrolls to it instead. Deferred so the tap that got us here doesn't hide the email again.
+      setTimeout(() => $("form").requestSubmit(), 0);
     }
-    $("quick-fill").addEventListener("click", fillFromCodes);
-    quick.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); fillFromCodes(); } });
+    // Go button, the keyboard's Go/Enter key, or the keyboard's Done key (which leaves the box) all fill in.
+    let lastFill = 0;
+    const fillOnce = () => {
+      if (Date.now() - lastFill < 800) return;
+      lastFill = Date.now();
+      fillFromCodes();
+    };
+    $("quick-fill").addEventListener("click", fillOnce);
+    quick.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); fillOnce(); } });
+    quick.addEventListener("change", () => {
+      const digits = quick.value.replace(/[^0-9]/g, "");
+      if (digits.length && digits.length % 6 === 0) fillOnce();
+    });
 
     $("date").value = today();
 
