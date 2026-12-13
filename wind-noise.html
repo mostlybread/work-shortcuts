@@ -109,6 +109,8 @@
   .add[hidden] { display: none; }
   .fill { min-height: 46px; padding: 0 16px; }
   .quick-help { font-size: 0.8rem; }
+  .quick-help b { color: var(--fg); font-family: var(--font-mono); }
+  a.send.alt { background: var(--surface); color: var(--fg); border: 1px solid var(--line); }
   .cab-block { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--accent-bg); }
   .cab-title { font-family: var(--font-mono); font-weight: 700; color: var(--accent); }
   .cab-block input, .cab-block textarea, .cab-block .chip:not([aria-pressed="true"]) { background: var(--surface); }
@@ -134,7 +136,7 @@
       <input id="quick" class="mono" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="141512">
       <button type="button" class="secondary fill" id="quick-fill">Fill in</button>
     </div>
-    <p class="note quick-help">Headcode, unit, cab, door. E.g. 141512 is 1H14, 360115, DMC1, door F1. Door: 1 = E1, 2 = F1, 3 = both.</p>
+    <p class="note quick-help">Headcode, unit, cab, door. E.g. <b>14</b>·<b>15</b>·<b>1</b>·<b>2</b> (typed 141512) is 1H<b>14</b>, 3601<b>15</b>, DMC<b>1</b>, door <b>2</b> (F1). Door: <b>1</b> = E1, <b>2</b> = F1, <b>3</b> = both.</p>
     <div class="error" id="quick-err"></div>
   </div>
 
@@ -158,8 +160,9 @@
   <button type="submit" class="send">✉️ Create email</button>
   <div class="after" id="after" hidden>
     <div id="parts" class="parts"></div>
-    <a class="send" id="send">✉️ Send</a>
-    <p class="note">Send opens your mail app with everything filled in. If it doesn't, copy each part into a new email.</p>
+    <a class="send" id="outlook">📨 Open in Outlook</a>
+    <a class="send alt" id="send">✉️ Open in mail app</a>
+    <p class="note">Open in Outlook starts a new email in Outlook on the web with everything filled in, ready to send. Mail app uses your phone's email app instead. If neither works, copy each part into a new email.</p>
   </div>
 </form>
 </template>
@@ -524,6 +527,10 @@
       const enc = (s) => encodeURIComponent(s).replace(/%0A/g, "%0D%0A");
       const params = (to.cc ? "cc=" + encodeURIComponent(to.cc) + "&" : "") + "subject=" + enc(subject) + "&body=" + enc(body);
       $("send").href = "mailto:" + to.to + "?" + params;
+      // Outlook on the web compose link, so the email opens in the browser-based work email ready to send.
+      const owa = new URLSearchParams({ to: to.to, subject, body });
+      if (to.cc) owa.set("cc", to.cc);
+      $("outlook").href = "https://outlook.office.com/mail/deeplink/compose?" + owa.toString().replace(/\+/g, "%20");
       // To, CC, subject and body each in their own box with a Copy button.
       const parts = [["To", to.to], ["CC", to.cc], ["Subject", subject], ["Body", body]].filter(([, text]) => text);
       $("parts").replaceChildren(...parts.map(([name, text]) => {
