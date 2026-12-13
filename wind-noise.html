@@ -109,6 +109,14 @@
   .add[hidden] { display: none; }
   .fill { min-height: 46px; padding: 0 16px; }
   .quick-help { font-size: 0.8rem; }
+  .quick-help[hidden] { display: none; }
+  .label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .label-row label { font-weight: 700; font-size: 0.92rem; }
+  .help-btn {
+    flex: none; font: inherit; font-weight: 700; cursor: pointer; width: 34px; height: 34px; border-radius: 50%;
+    border: 1px solid var(--line); background: var(--bg); color: var(--accent);
+  }
+  .help-btn[aria-expanded="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
   .quick-help b { color: var(--fg); font-family: var(--font-mono); }
   a.send.alt { background: var(--surface); color: var(--fg); border: 1px solid var(--line); }
   .cab-block { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--accent-bg); }
@@ -131,12 +139,15 @@
   </div>
 
   <div class="field">
-    <label for="quick">Quick codes <span class="hint">optional, 6 digits per report, up to 4</span></label>
+    <div class="label-row">
+      <label for="quick">Quick codes <span class="hint">optional, up to 4</span></label>
+      <button type="button" class="help-btn" id="quick-help-btn" aria-label="How quick codes work" aria-expanded="false" aria-controls="quick-help">?</button>
+    </div>
     <div class="row">
       <input id="quick" class="mono" inputmode="numeric" enterkeyhint="go" autocomplete="off" spellcheck="false" placeholder="141512">
       <button type="button" class="secondary fill" id="quick-fill">Go</button>
     </div>
-    <p class="note quick-help">Headcode, unit, cab, door. E.g. <b>14</b>·<b>15</b>·<b>1</b>·<b>2</b> (typed 141512) is 1H<b>14</b>, 3601<b>15</b>, DMC<b>1</b>, door <b>2</b> (F1). Door: <b>1</b> = E1, <b>2</b> = F1, <b>3</b> = both.</p>
+    <p class="note quick-help" id="quick-help" hidden>6 digits per report: headcode, unit, cab, door. E.g. <b>14</b>·<b>15</b>·<b>1</b>·<b>2</b> (typed 141512) is 1H<b>14</b>, 3601<b>15</b>, DMC<b>1</b>, door <b>2</b> (F1). Door: <b>1</b> = E1, <b>2</b> = F1, <b>3</b> = both.</p>
     <div class="error" id="quick-err"></div>
   </div>
 
@@ -473,7 +484,12 @@
 
     // Any change after the email is shown hides it, so an out-of-date email can't be sent.
     $("form").addEventListener("input", (e) => { if (!$("after").contains(e.target)) hideEmail(); });
-    $("form").addEventListener("click", (e) => { if (e.target.closest("button") && !$("after").contains(e.target)) hideEmail(); });
+    $("form").addEventListener("click", (e) => { if (e.target.closest("button") && !e.target.closest(".help-btn") && !$("after").contains(e.target)) hideEmail(); });
+    $("quick-help-btn").addEventListener("click", () => {
+      const open = $("quick-help").hidden;
+      $("quick-help").hidden = !open;
+      $("quick-help-btn").setAttribute("aria-expanded", String(open));
+    });
 
     function check() {
       let ok = true;
