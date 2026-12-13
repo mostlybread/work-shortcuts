@@ -623,9 +623,8 @@
       const params = (to.cc ? "cc=" + encodeURIComponent(to.cc) + "&" : "") + "subject=" + enc(subject) + "&body=" + enc(body);
       $("send").href = "mailto:" + to.to + "?" + params;
       // Outlook on the web compose link. It works with desktop mode on in the browser.
-      // CC goes straight after To, as Outlook can skip fields after a long body.
-      const owa = new URLSearchParams({ to: to.to });
-      if (to.cc) owa.set("cc", to.cc);
+      // Outlook ignores CC in these links, so the CC address goes in To alongside the main one.
+      const owa = new URLSearchParams({ to: [to.to, to.cc].filter(Boolean).join(";") });
       owa.set("subject", subject);
       owa.set("body", body);
       $("outlook").href = "https://outlook.office.com/mail/deeplink/compose?" + owa.toString().replace(/\+/g, "%20");
