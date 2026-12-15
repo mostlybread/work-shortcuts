@@ -228,15 +228,60 @@
   .vpage { position: relative; width: 100%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); }
   .vpage canvas { display: block; width: 100%; height: 100%; }
   .vpages > .note { color: #eee; text-align: center; padding: 24px 16px; }
+
+  /* Reorder sections: a sheet listing the sections with up and down buttons; the order is kept on this phone */
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .reorder-btn {
+    font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; min-height: 32px; padding: 0 10px;
+    border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+  }
+  .reorder-btn[hidden] { display: none; }
+  .order {
+    position: fixed; inset: 0; z-index: 15; display: flex; align-items: flex-end; justify-content: center;
+    background: rgb(0 0 0 / 0.4);
+  }
+  .order[hidden] { display: none; }
+  .order-sheet {
+    width: min(480px, 100%); max-height: 85vh; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px;
+    padding: 14px max(14px, env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+    background: var(--bg); border-radius: 16px 16px 0 0; box-shadow: 0 -6px 24px rgb(0 0 0 / 0.3);
+  }
+  .order-sheet h3 { margin: 0; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.06em; }
+  .order-sheet ol { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .order-sheet li {
+    display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; border-radius: 10px;
+    background: var(--surface); border: 1px solid var(--line); font-weight: 700; font-size: 0.9rem;
+  }
+  .order-sheet li.moved { border-color: var(--accent); }
+  .order-sheet li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .order-sheet button {
+    font: inherit; font-weight: 700; cursor: pointer; min-height: 44px; min-width: 44px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 1rem;
+  }
+  .order-sheet button:disabled { opacity: 0.3; cursor: default; }
+  .order-sheet button:focus-visible, .reorder-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .order-foot { display: flex; gap: 8px; }
+  .order-foot button { flex: 1; font-size: 0.92rem; }
+  .order-foot .primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>Work Shortcuts</h1>
+  <header class="top"><h1>Work Shortcuts</h1><button type="button" class="reorder-btn" id="reorder" hidden>↕ Reorder</button></header>
   <nav class="jump" id="jump" aria-label="Jump to section" hidden></nav>
   <main id="main"><p class="note">Loading…</p></main>
 </div>
 <nav class="quick" id="quick" aria-label="Quick links" hidden></nav>
+<div class="order" id="order" hidden role="dialog" aria-modal="true" aria-labelledby="otitle">
+  <div class="order-sheet">
+    <h3 id="otitle">Reorder sections</h3>
+    <ol id="olist"></ol>
+    <div class="order-foot">
+      <button type="button" id="oreset">Reset</button>
+      <button type="button" id="odone" class="primary">Done</button>
+    </div>
+  </div>
+</div>
 <div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="vtitle">
   <div class="vbar">
     <button type="button" id="vclose" aria-label="Close">✕</button>
@@ -423,7 +468,16 @@
   }
 
   function render(d) {
-    root.replaceChildren(stationsView(d), ...(d.documents?.length ? [docsView(d)] : []), ...(d.doors?.length ? [doorsView(d)] : []), ...contactsView(d), linksView(d));
+    const groups = [stationsView(d), ...(d.documents?.length ? [docsView(d)] : []), ...(d.doors?.length ? [doorsView(d)] : []), ...contactsView(d), linksView(d)];
+    defaultOrder = groups.map((g) => g.id);
+    root.replaceChildren(...sorted(groups));
+    drawJump();
+    document.getElementById("reorder").hidden = false;
+    renderQuick();
+    keepDocsOffline(d);
+  }
+
+  function drawJump() {
     const jump = document.getElementById("jump");
     jump.replaceChildren(...[...root.querySelectorAll(".group")].map((g) => {
       const a = el("a");
@@ -434,9 +488,68 @@
       return a;
     }));
     jump.hidden = false;
-    renderQuick();
-    keepDocsOffline(d);
   }
+
+  // Section order: kept on this phone as a list of section ids. A section that isn't in the
+  // saved list (a new one) keeps its usual place.
+  const ORDER_STORE = "section-order";
+  let defaultOrder = [];
+  let savedOrder = [];
+  try { savedOrder = JSON.parse(localStorage.getItem(ORDER_STORE)) || []; } catch (e) {}
+
+  function sorted(groups) {
+    const byId = new Map(groups.map((g) => [g.id, g]));
+    const ids = savedOrder.filter((id) => byId.has(id));
+    defaultOrder.forEach((id, i) => { if (!ids.includes(id)) ids.splice(Math.min(i, ids.length), 0, id); });
+    return ids.map((id) => byId.get(id));
+  }
+
+  const order = document.getElementById("order");
+  const olist = document.getElementById("olist");
+
+  function drawOrder(focusId, focusDir) {
+    const groups = [...root.querySelectorAll(".group")];
+    olist.replaceChildren(...groups.map((g, i) => {
+      const li = el("li");
+      if (g.id === focusId) li.classList.add("moved");
+      const name = el("span", "name", (g.dataset.icon ? g.dataset.icon + " " : "") + g.dataset.title);
+      const up = el("button", "", "↑");
+      up.type = "button";
+      up.setAttribute("aria-label", "Move " + g.dataset.title + " up");
+      up.disabled = i === 0;
+      up.addEventListener("click", () => move(g, -1));
+      const down = el("button", "", "↓");
+      down.type = "button";
+      down.setAttribute("aria-label", "Move " + g.dataset.title + " down");
+      down.disabled = i === groups.length - 1;
+      down.addEventListener("click", () => move(g, 1));
+      li.append(name, up, down);
+      if (g.id === focusId) setTimeout(() => (focusDir < 0 ? (up.disabled ? down : up) : (down.disabled ? up : down)).focus());
+      return li;
+    }));
+  }
+
+  function move(g, dir) {
+    if (dir < 0 && g.previousElementSibling) root.insertBefore(g, g.previousElementSibling);
+    if (dir > 0 && g.nextElementSibling) root.insertBefore(g.nextElementSibling, g);
+    savedOrder = [...root.querySelectorAll(".group")].map((x) => x.id);
+    try { localStorage.setItem(ORDER_STORE, JSON.stringify(savedOrder)); } catch (e) {}
+    drawJump();
+    drawOrder(g.id, dir);
+  }
+
+  document.getElementById("reorder").addEventListener("click", () => { drawOrder(); order.hidden = false; });
+  document.getElementById("odone").addEventListener("click", () => { order.hidden = true; });
+  order.addEventListener("click", (e) => { if (e.target === order) order.hidden = true; });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !order.hidden) order.hidden = true; });
+  document.getElementById("oreset").addEventListener("click", () => {
+    savedOrder = [];
+    try { localStorage.removeItem(ORDER_STORE); } catch (e) {}
+    const byId = new Map([...root.querySelectorAll(".group")].map((g) => [g.id, g]));
+    root.replaceChildren(...defaultOrder.map((id) => byId.get(id)).filter(Boolean));
+    drawJump();
+    drawOrder();
+  });
 
   // Quick links: starred buttons always show, and the most-used ones fill the rest.
   // Counts and stars are kept on this phone only.
