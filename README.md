@@ -16,6 +16,14 @@ outside this repo, and is ignored by git.
 - `contacts`: groups with a `title` and `items`; each item has a `name` and a
   `phone` and/or `email` (add `"text": true` for a Text button), plus optional `icon` (emoji) and `links` ({label, url}). Groups can have an `icon` too.
 - `doors`: door codes, one entry per `place` with `items` ({`name`, `code`, optional `note`}).
+- `documents`: the roster and diagram books, each with `label`, `file` (in `docs/`), optional
+  `icon`, `detail`, `zoom` (starting zoom), `find: true` (adds a diagram number search) and `days`
+  (0 = Sunday … 6 = Saturday; marks the book that applies today). The files are encrypted with the
+  same key as `links.enc.json` and shown with pdf.js (`vendor/pdfjs`):
+
+      SHORTCUTS_PASSWORD='…' node tools/encrypt-doc.mjs path/to/roster.pdf docs/roster-dec26.bin
+
+  If the password changes, re-encrypt `links.enc.json` first, then every file in `docs/`.
 - `other`: web links for the Links section, each with `label`, `url` and an optional `icon`.
 - `reports`: addresses for report forms. `reports.windNoise` has `to` and `cc` for the
   360 cab door wind noise form (`wind-noise.html`), which reads them with the key the

@@ -191,6 +191,43 @@
   }
   .unlock input:focus-visible, .unlock button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   .unlock .note { width: 100%; }
+
+  /* Roster and diagrams: a button per document; it opens in a full-screen viewer (pdf.js) inside the page */
+  .doc-btn {
+    font: inherit; cursor: pointer; text-align: left; display: flex; align-items: center; gap: 8px;
+    min-height: 52px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--surface); color: var(--fg);
+  }
+  .doc-btn .mark { font-size: 1.2rem; }
+  .doc-btn strong { display: block; font-size: 0.88rem; line-height: 1.2; }
+  .doc-btn .code { display: block; }
+  .doc-btn.today { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .doc-btn .tag { margin-left: auto; align-self: flex-start; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); }
+  .doc-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .viewer {
+    position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; background: #525659;
+  }
+  .viewer[hidden] { display: none; }
+  .vbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px; background: var(--bg); border-bottom: 1px solid var(--line);
+    padding: calc(6px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) 6px max(10px, env(safe-area-inset-left, 0px));
+  }
+  .vbar strong { flex: 1; min-width: 0; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vbar button, .vbar input {
+    font: inherit; font-weight: 700; font-size: 0.9rem; min-height: 38px; min-width: 38px; padding: 0 10px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer;
+  }
+  .vbar input { width: 7.5em; cursor: text; font-family: var(--font-mono); }
+  .vbar button:focus-visible, .vbar input:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+  .vfind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+  .vfind[hidden] { display: none; }
+  .vfind .chip { color: var(--dep); background: var(--dep-bg); min-height: 32px; font-size: 0.8rem; font-family: var(--font-mono); }
+  .vfind .note { font-size: 0.8rem; }
+  .vpages { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding: 8px 0 calc(16px + env(safe-area-inset-bottom, 0px)); }
+  .vpages .inner { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0 auto; }
+  .vpage { position: relative; width: 100%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); }
+  .vpage canvas { display: block; width: 100%; height: 100%; }
+  .vpages > .note { color: #eee; text-align: center; padding: 24px 16px; }
 </style>
 </head>
 <body>
@@ -200,6 +237,20 @@
   <main id="main"><p class="note">Loading…</p></main>
 </div>
 <nav class="quick" id="quick" aria-label="Quick links" hidden></nav>
+<div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="vtitle">
+  <div class="vbar">
+    <button type="button" id="vclose" aria-label="Close">✕</button>
+    <strong id="vtitle"></strong>
+    <button type="button" id="vout" aria-label="Zoom out">−</button>
+    <button type="button" id="vin" aria-label="Zoom in">+</button>
+    <button type="button" id="vsave" aria-label="Save to phone">⬇</button>
+    <form class="vfind" id="vfind" hidden>
+      <input id="vnum" type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off" placeholder="PS no." aria-label="Diagram number">
+      <span id="vhits" class="chips"></span>
+    </form>
+  </div>
+  <div class="vpages" id="vpages"></div>
+</div>
 
 <script>
   // Stations, door codes, contacts and links come from links.enc.json. Links open in the same tab, so Back returns here.
@@ -352,8 +403,27 @@
     return section("🔗", "Links", cards);
   }
 
+  // Roster and diagrams: encrypted PDFs in docs/, opened in the viewer below.
+  // "days" (0 = Sunday … 6 = Saturday) marks the diagram book that applies today.
+  function docsView(data) {
+    const cards = el("div", "cards");
+    const today = new Date().getDay();
+    for (const d of data.documents || []) {
+      const b = el("button", "doc-btn");
+      b.type = "button";
+      const text = el("span");
+      text.append(el("strong", "", d.label));
+      if (d.detail) text.append(el("span", "code", d.detail));
+      b.append(el("span", "mark", d.icon || "📄"), text);
+      if (d.days?.includes(today)) { b.classList.add("today"); b.append(el("span", "tag", "Today")); }
+      b.addEventListener("click", () => openDoc(d));
+      cards.append(b);
+    }
+    return section("📅", "Roster & diagrams", cards);
+  }
+
   function render(d) {
-    root.replaceChildren(stationsView(d), ...(d.doors?.length ? [doorsView(d)] : []), ...contactsView(d), linksView(d));
+    root.replaceChildren(stationsView(d), ...(d.documents?.length ? [docsView(d)] : []), ...(d.doors?.length ? [doorsView(d)] : []), ...contactsView(d), linksView(d));
     const jump = document.getElementById("jump");
     jump.replaceChildren(...[...root.querySelectorAll(".group")].map((g) => {
       const a = el("a");
@@ -365,6 +435,7 @@
     }));
     jump.hidden = false;
     renderQuick();
+    keepDocsOffline(d);
   }
 
   // Quick links: starred buttons always show, and the most-used ones fill the rest.
@@ -531,6 +602,202 @@
     try { await show(file); refresh(); }
     catch (e) { key = null; askPassword(file, false); }
   })();
+
+  // Document viewer. Each file in docs/ is a 12-byte IV followed by the PDF, encrypted with the
+  // same key as links.enc.json (tools/encrypt-doc.mjs). Opening one adds a history entry, so Back closes it.
+  const viewer = document.getElementById("viewer");
+  const vpages = document.getElementById("vpages");
+  const vfind = document.getElementById("vfind");
+  const vnum = document.getElementById("vnum");
+  const vhits = document.getElementById("vhits");
+  const ZOOMS = [1, 1.5, 2, 3, 4];
+  let pdfjs = null;
+  let current = null; // { doc, pdf, bytes, pages: [{ box, canvas, task, viewport }], zoom, index }
+  let observer = null;
+
+  async function loadPdfjs() {
+    if (!pdfjs) {
+      pdfjs = await import("./vendor/pdfjs/pdf.min.mjs");
+      pdfjs.GlobalWorkerOptions.workerSrc = "vendor/pdfjs/pdf.worker.min.mjs";
+    }
+    return pdfjs;
+  }
+
+  async function docBytes(file) {
+    const res = await fetch(file);
+    if (!res.ok) throw new Error(res.status);
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, key, buf.slice(12)));
+  }
+
+  // Fetch the documents and the viewer once in the background, so they open without signal.
+  async function keepDocsOffline(d) {
+    if (!("caches" in window) || !d.documents?.length) return;
+    const urls = ["vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs", ...d.documents.map((x) => x.file)];
+    for (const u of urls) {
+      try { if (!(await caches.match(new URL(u, location.href).href, { ignoreSearch: true }))) await fetch(u); } catch (e) {}
+    }
+  }
+
+  function vmessage(text) {
+    vpages.replaceChildren(el("p", "note", text));
+  }
+
+  async function openDoc(d) {
+    if (viewer.hidden) history.pushState({ viewer: true }, "");
+    closeViewer(true);
+    current = { doc: d, zoom: d.zoom || 1, pages: [] };
+    const mine = current;
+    document.getElementById("vtitle").textContent = d.label;
+    vfind.hidden = !d.find;
+    vnum.value = "";
+    vhits.replaceChildren();
+    viewer.hidden = false;
+    document.body.style.overflow = "hidden";
+    vmessage("Opening…");
+    try {
+      const [lib, bytes] = await Promise.all([loadPdfjs(), docBytes(d.file)]);
+      if (current !== mine) return;
+      mine.bytes = bytes;
+      mine.pdf = await lib.getDocument({ data: bytes.slice() }).promise;
+      if (current !== mine) return;
+      await layout(mine);
+      if (d.find) indexDiagrams(mine);
+    } catch (e) {
+      if (current === mine) vmessage(navigator.onLine ? "Couldn't open this file. Try again, or refresh the page." : "Couldn't open this file without signal. Open it once with signal and it will be kept for next time.");
+    }
+  }
+
+  // One box per page, sized from the page shape; pages are drawn when they scroll near and cleared when far away.
+  async function layout(cur) {
+    const inner = el("div", "inner");
+    for (let i = 1; i <= cur.pdf.numPages; i++) {
+      const page = await cur.pdf.getPage(i);
+      const vp = page.getViewport({ scale: 1 });
+      const box = el("div", "vpage");
+      box.style.aspectRatio = vp.width + " / " + vp.height;
+      box.dataset.n = i;
+      cur.pages.push({ page, box, canvas: null, task: null, drawn: 0 });
+      inner.append(box);
+    }
+    if (current !== cur) return;
+    vpages.replaceChildren(inner);
+    setZoom(cur.zoom, true);
+    observer = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        const p = cur.pages[e.target.dataset.n - 1];
+        if (e.isIntersecting) draw(p); else clear(p);
+      }
+    }, { root: vpages, rootMargin: "100% 0px" });
+    cur.pages.forEach((p) => observer.observe(p.box));
+  }
+
+  function draw(p) {
+    const width = p.box.clientWidth;
+    if (!width || p.drawn === width) return;
+    if (p.task) p.task.cancel();
+    const ratio = Math.min(window.devicePixelRatio || 1, 3);
+    let scale = (width * ratio) / p.page.getViewport({ scale: 1 }).width;
+    const vp0 = p.page.getViewport({ scale });
+    const limit = 12e6; // pixels per page, to keep memory down when zoomed in
+    if (vp0.width * vp0.height > limit) scale *= Math.sqrt(limit / (vp0.width * vp0.height));
+    const vp = p.page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(vp.width);
+    canvas.height = Math.floor(vp.height);
+    p.drawn = width;
+    p.task = p.page.render({ canvasContext: canvas.getContext("2d"), viewport: vp });
+    p.task.promise.then(() => { p.task = null; p.canvas?.remove(); p.canvas = canvas; p.box.append(canvas); }, () => {});
+  }
+
+  function clear(p) {
+    if (p.task) { p.task.cancel(); p.task = null; }
+    if (p.canvas) { p.canvas.width = p.canvas.height = 0; p.canvas.remove(); p.canvas = null; }
+    p.drawn = 0;
+  }
+
+  function setZoom(z, first) {
+    const cur = current;
+    if (!cur?.pages.length) return;
+    const before = vpages.scrollHeight ? vpages.scrollTop / vpages.scrollHeight : 0;
+    const beforeX = vpages.scrollWidth > vpages.clientWidth ? (vpages.scrollLeft + vpages.clientWidth / 2) / vpages.scrollWidth : 0.5;
+    cur.zoom = z;
+    const inner = vpages.querySelector(".inner");
+    inner.style.width = (z === 1 ? Math.min(vpages.clientWidth - 16, 900) : (vpages.clientWidth - 16) * z) + "px";
+    if (!first) {
+      vpages.scrollTop = before * vpages.scrollHeight;
+      vpages.scrollLeft = beforeX * vpages.scrollWidth - vpages.clientWidth / 2;
+    }
+    document.getElementById("vout").disabled = z === ZOOMS[0];
+    document.getElementById("vin").disabled = z === ZOOMS[ZOOMS.length - 1];
+    for (const p of cur.pages) if (p.canvas || p.task) draw(p);
+  }
+
+  function zoomStep(dir) {
+    if (!current) return;
+    const i = ZOOMS.indexOf(current.zoom);
+    setZoom(ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, (i < 0 ? 0 : i) + dir))]);
+  }
+
+  // Diagram books: each diagram starts with a line like "PS101 MSX"; type the number to jump to it.
+  async function indexDiagrams(cur) {
+    cur.index = [];
+    for (const p of cur.pages) {
+      const text = (await p.page.getTextContent()).items.map((t) => t.str).join(" ");
+      const m = text.match(/\bPS\s?(\d{2,5})\s+([A-Za-z]{1,4})\b/);
+      if (m && !cur.index.some((x) => x.num === m[1] && x.days === m[2])) cur.index.push({ num: m[1], days: m[2], n: +p.box.dataset.n });
+      if (current !== cur) return;
+    }
+    if (vnum.value) findDiagram(false);
+  }
+
+  function findDiagram(jump) {
+    const cur = current;
+    const q = vnum.value.replace(/\D/g, "");
+    vhits.replaceChildren();
+    if (!q || !cur) return;
+    if (!cur.index) { vhits.append(el("span", "note", "Searching…")); return; }
+    let hits = cur.index.filter((x) => x.num === q);
+    if (!hits.length) hits = cur.index.filter((x) => x.num.endsWith(q));
+    if (!hits.length) { vhits.append(el("span", "note", "No PS" + q + " in this book")); return; }
+    for (const h of hits) {
+      const b = el("button", "chip", "PS" + h.num + " " + h.days);
+      b.type = "button";
+      b.addEventListener("click", () => showPage(h.n));
+      vhits.append(b);
+    }
+    if (jump) showPage(hits[0].n);
+  }
+
+  function showPage(n) {
+    const box = current?.pages[n - 1]?.box;
+    if (box) vpages.scrollTop = box.offsetTop - vpages.offsetTop - 8;
+  }
+
+  function closeViewer(keep) {
+    if (observer) { observer.disconnect(); observer = null; }
+    if (current) { current.pages.forEach(clear); current.pdf?.destroy(); }
+    current = null;
+    vpages.replaceChildren();
+    if (!keep) { viewer.hidden = true; document.body.style.overflow = ""; }
+  }
+
+  document.getElementById("vclose").addEventListener("click", () => history.back());
+  document.getElementById("vin").addEventListener("click", () => zoomStep(1));
+  document.getElementById("vout").addEventListener("click", () => zoomStep(-1));
+  document.getElementById("vsave").addEventListener("click", () => {
+    if (!current?.bytes) return;
+    const a = el("a");
+    a.href = URL.createObjectURL(new Blob([current.bytes], { type: "application/pdf" }));
+    a.download = current.doc.label.replace(/[^\w &()-]+/g, "") + ".pdf";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  });
+  vnum.addEventListener("input", () => findDiagram(true));
+  vfind.addEventListener("submit", (e) => { e.preventDefault(); findDiagram(true); vnum.blur(); });
+  window.addEventListener("popstate", () => { if (!viewer.hidden) closeViewer(false); });
+  window.addEventListener("resize", () => { if (current?.pages.length) setZoom(current.zoom); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !viewer.hidden) history.back(); });
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
